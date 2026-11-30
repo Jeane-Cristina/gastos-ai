@@ -5,7 +5,7 @@ from fastapi.responses import JSONResponse
 
 import db
 from llm import ErroLLM, gerar_texto
-from schemas import PerguntaTeste, RespostaLLM
+from schemas import PedidoGeracao, PerguntaTeste, RespostaLLM
 from seguranca import obter_usuario_id, verificar_chave_interna
 
 
@@ -55,4 +55,28 @@ async def teste_llm(
     """Rota de teste: manda um texto ao LLM pela função única e devolve a resposta."""
     return await gerar_texto(
         pergunta.texto, funcionalidade="teste", usuario_id=usuario_id
+    )
+
+
+@app.post(
+    "/gerar",
+    response_model=RespostaLLM,
+    dependencies=[Depends(verificar_chave_interna)],
+)
+async def gerar(
+    pedido: PedidoGeracao,
+    usuario_id: str = Depends(obter_usuario_id),
+):
+    """Rota geral: o back .NET manda o prompt pronto (com os dados do usuário)
+    e a instrução de sistema; o gastos-ai cuida de mascarar, tentar de novo,
+    usar o reserva e registrar o custo."""
+    opcionais = {}
+    if pedido.temperatura is not None:
+        opcionais["temperatura"] = pedido.temperatura
+    return await gerar_texto(
+        pedido.prompt,
+        funcionalidade=pedido.funcionalidade,
+        instrucao_sistema=pedido.instrucao_sistema,
+        usuario_id=usuario_id,
+        **opcionais,
     )

@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class PerguntaTeste(BaseModel):
@@ -17,3 +17,13 @@ class RespostaLLM(BaseModel):
     latencia_ms: int
     tentativas: int
     usou_reserva: bool
+
+
+class PedidoGeracao(BaseModel):
+    """Corpo da rota /gerar: o que o back .NET manda para o LLM responder."""
+
+    prompt: str = Field(min_length=1, max_length=20000)
+    # Quem está pedindo, em letras minúsculas: "chat", "categorizacao"... Vai para o registro de custo.
+    funcionalidade: str = Field(pattern=r"^[a-z_]{2,40}$")
+    instrucao_sistema: str | None = Field(default=None, max_length=5000)
+    temperatura: float | None = Field(default=None, ge=0, le=2)
