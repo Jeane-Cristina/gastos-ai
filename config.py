@@ -6,6 +6,7 @@ load_dotenv()
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 CHAVE_INTERNA = os.getenv("CHAVE_INTERNA")
+DATABASE_URL = os.getenv("DATABASE_URL")
 MODELO_PRINCIPAL = os.getenv("MODELO_PRINCIPAL", "gemini-3.6-flash")
 MODELO_RESERVA = os.getenv("MODELO_RESERVA", "gemini-3.5-flash-lite")
 TEMPERATURA_PADRAO = float(os.getenv("TEMPERATURA_PADRAO", "0.2"))
