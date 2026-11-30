@@ -17,7 +17,7 @@ from config import (
 )
 from db import registrar_chamada
 from precos import calcular_custo
-from privacidade import mascarar  # NOVO: mascaramento de dados pessoais
+from privacidade import mascarar
 from schemas import RespostaLLM
 
 _cliente = genai.Client(api_key=GEMINI_API_KEY)
@@ -76,19 +76,17 @@ async def gerar_texto(
     funcionalidade: str,
     instrucao_sistema: str | None = None,
     temperatura: float = TEMPERATURA_PADRAO,
+    usuario_id: str | None = None,
 ) -> RespostaLLM:
     """A ÚNICA função do projeto que chama o LLM.
 
     Tenta o modelo principal e, se ele falhar, o reserva. Erros temporários
     são repetidos com backoff exponencial e jitter; erros permanentes param na hora.
-    Antes de enviar, mascara CPF, e-mail e telefone do prompt.  (NOVO)
+    Antes de enviar, mascara CPF, e-mail e telefone do prompt.
     Cada chamada, com sucesso ou erro, vira uma linha na tabela chamadas_llm.
     `funcionalidade` diz quem pediu (ex.: "teste", "categorizacao", "assistente").
     """
-    # NOVO: dados pessoais (CPF, e-mail, telefone) nunca saem do nosso servidor.
-    # Como toda chamada passa por esta função, nenhuma funcionalidade esquece de mascarar.
     prompt, _ = mascarar(prompt)
-    # FIM DO NOVO
 
     modelos = [MODELO_PRINCIPAL] + ([MODELO_RESERVA] if MODELO_RESERVA else [])
     inicio = time.perf_counter()
@@ -115,6 +113,7 @@ async def gerar_texto(
                     latencia_ms=int((time.perf_counter() - inicio_chamada) * 1000),
                     sucesso=False,
                     erro=_descrever_erro(erro),
+                    usuario_id=usuario_id,
                 )
 
                 if _modelo_inexistente(erro):
@@ -140,6 +139,7 @@ async def gerar_texto(
                 custo_usd=calcular_custo(modelo, tokens_entrada, tokens_saida),
                 latencia_ms=int((time.perf_counter() - inicio_chamada) * 1000),
                 sucesso=True,
+                usuario_id=usuario_id,
             )
 
             return RespostaLLM(

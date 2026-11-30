@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 import db
 from llm import ErroLLM, gerar_texto
 from schemas import PerguntaTeste, RespostaLLM
-from seguranca import verificar_chave_interna
+from seguranca import obter_usuario_id, verificar_chave_interna
 
 
 @asynccontextmanager
@@ -48,6 +48,11 @@ async def root():
     response_model=RespostaLLM,
     dependencies=[Depends(verificar_chave_interna)],
 )
-async def teste_llm(pergunta: PerguntaTeste):
+async def teste_llm(
+    pergunta: PerguntaTeste,
+    usuario_id: str = Depends(obter_usuario_id),
+):
     """Rota de teste: manda um texto ao LLM pela função única e devolve a resposta."""
-    return await gerar_texto(pergunta.texto, funcionalidade="teste")
+    return await gerar_texto(
+        pergunta.texto, funcionalidade="teste", usuario_id=usuario_id
+    )

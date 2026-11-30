@@ -21,13 +21,16 @@ CREATE TABLE IF NOT EXISTS chamadas_llm (
     erro            TEXT
 );
 CREATE INDEX IF NOT EXISTS ix_chamadas_llm_criado_em ON chamadas_llm (criado_em);
+
+ALTER TABLE chamadas_llm ADD COLUMN IF NOT EXISTS usuario_id TEXT;
+CREATE INDEX IF NOT EXISTS ix_chamadas_llm_usuario ON chamadas_llm (usuario_id, criado_em);
 """
 
 INSERIR = """
 INSERT INTO chamadas_llm
     (funcionalidade, modelo, tentativa, tokens_entrada, tokens_saida,
-     custo_usd, latencia_ms, sucesso, erro)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+     custo_usd, latencia_ms, sucesso, erro, usuario_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 """
 
 
@@ -59,6 +62,7 @@ async def registrar_chamada(
     latencia_ms: int,
     sucesso: bool,
     erro: str | None = None,
+    usuario_id: str | None = None,
 ) -> None:
     """Grava uma linha na tabela. Se o banco falhar, avisa no log e segue:
     um problema no registro nunca pode derrubar a resposta ao usuário."""
@@ -76,6 +80,7 @@ async def registrar_chamada(
             latencia_ms,
             sucesso,
             erro,
+            usuario_id,
         )
     except Exception as falha:
         print(f"[db] Falha ao registrar chamada: {falha}")
