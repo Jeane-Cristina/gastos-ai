@@ -15,3 +15,5 @@ class RespostaLLM(BaseModel):
     tokens_entrada: int
     tokens_saida: int
     latencia_ms: int
+    tentativas: int
+    usou_reserva: bool
