@@ -17,6 +17,7 @@ from config import (
 )
 from db import registrar_chamada
 from precos import calcular_custo
+from privacidade import mascarar  # NOVO: mascaramento de dados pessoais
 from schemas import RespostaLLM
 
 _cliente = genai.Client(api_key=GEMINI_API_KEY)
@@ -80,9 +81,15 @@ async def gerar_texto(
 
     Tenta o modelo principal e, se ele falhar, o reserva. Erros temporários
     são repetidos com backoff exponencial e jitter; erros permanentes param na hora.
+    Antes de enviar, mascara CPF, e-mail e telefone do prompt.  (NOVO)
     Cada chamada, com sucesso ou erro, vira uma linha na tabela chamadas_llm.
     `funcionalidade` diz quem pediu (ex.: "teste", "categorizacao", "assistente").
     """
+    # NOVO: dados pessoais (CPF, e-mail, telefone) nunca saem do nosso servidor.
+    # Como toda chamada passa por esta função, nenhuma funcionalidade esquece de mascarar.
+    prompt, _ = mascarar(prompt)
+    # FIM DO NOVO
+
     modelos = [MODELO_PRINCIPAL] + ([MODELO_RESERVA] if MODELO_RESERVA else [])
     inicio = time.perf_counter()
     tentativas = 0
