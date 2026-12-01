@@ -15,8 +15,9 @@ from config import (
     MODELO_RESERVA,
     TEMPERATURA_PADRAO,
     TIMEOUT_SEGUNDOS,
+    VERSAO_TERMO_IA,
 )
-from db import contar_respostas_24h, registrar_chamada
+from db import BancoIndisponivel, contar_respostas_24h, obter_consentimento, registrar_chamada
 from precos import calcular_custo
 from privacidade import mascarar
 from schemas import RespostaLLM
@@ -31,6 +32,29 @@ class ErroLLM(Exception):
 
 class LimiteExcedido(Exception):
     """O usuário já recebeu o máximo de respostas permitido nas últimas 24 horas."""
+
+
+class ConsentimentoNecessario(Exception):
+    """O usuário não aceitou o termo de uso da IA (ou aceitou uma versão antiga)."""
+
+
+async def _verificar_consentimento(usuario_id: str | None) -> None:
+    """Só deixa chamar a IA quem aceitou a versão atual do termo.
+
+    Falha FECHADA: se o banco estiver fora e não der para conferir, a chamada é barrada.
+    (O limite diário faz o contrário, falha aberta, porque é só proteção de cota;
+    o consentimento é uma regra de privacidade.)
+    """
+    if not usuario_id:
+        return
+    try:
+        consentimento = await obter_consentimento(usuario_id)
+    except BancoIndisponivel as falha:
+        raise ErroLLM(f"Não foi possível verificar o consentimento: {falha}") from falha
+    if consentimento is None or consentimento["versao_termo"] != VERSAO_TERMO_IA:
+        raise ConsentimentoNecessario(
+            f"Usuário {usuario_id} sem consentimento para a versão {VERSAO_TERMO_IA} do termo."
+        )
 
 
 async def _verificar_limite(usuario_id: str | None) -> None:
@@ -106,6 +130,7 @@ async def gerar_texto(
     Cada chamada, com sucesso ou erro, vira uma linha na tabela chamadas_llm.
     `funcionalidade` diz quem pediu (ex.: "teste", "categorizacao", "assistente").
     """
+    await _verificar_consentimento(usuario_id)
     await _verificar_limite(usuario_id)
 
     prompt, _ = mascarar(prompt)

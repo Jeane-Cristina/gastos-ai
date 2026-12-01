@@ -16,6 +16,13 @@ TIMEOUT_SEGUNDOS = float(os.getenv("TIMEOUT_SEGUNDOS", "30"))  # por chamada
 # Quantas respostas da IA cada usuário pode receber em 24 horas (0 = sem limite).
 # Protege a cota gratuita do Gemini, que é uma só para todos os usuários do app.
 LIMITE_RESPOSTAS_POR_DIA = int(os.getenv("LIMITE_RESPOSTAS_POR_DIA", "50"))
+
+# Privacidade (LGPD)
+# Versão do termo de uso da IA. Mudou o texto do termo? Mude a versão:
+# quem aceitou a versão antiga precisa aceitar de novo.
+VERSAO_TERMO_IA = os.getenv("VERSAO_TERMO_IA", "2026-12-01")
+# Por quantos dias os registros de uso da IA (tabela chamadas_llm) são guardados.
+RETENCAO_DIAS = int(os.getenv("RETENCAO_DIAS", "90"))
 ESPERA_BASE_SEGUNDOS = float(os.getenv("ESPERA_BASE_SEGUNDOS", "1"))
 
 if not CHAVE_INTERNA:

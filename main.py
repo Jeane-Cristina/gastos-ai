@@ -1,23 +1,58 @@
+import asyncio
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
 
 import db
-from llm import ErroLLM, LimiteExcedido, gerar_texto
-from schemas import PedidoGeracao, PerguntaTeste, RespostaLLM
+from config import RETENCAO_DIAS, VERSAO_TERMO_IA
+from llm import ConsentimentoNecessario, ErroLLM, LimiteExcedido, gerar_texto
+from schemas import (
+    EstadoConsentimento,
+    PedidoConsentimento,
+    PedidoGeracao,
+    PerguntaTeste,
+    RespostaLLM,
+)
 from seguranca import obter_usuario_id, verificar_chave_interna
+
+
+async def limpar_registros_periodicamente():
+    """Retenção (LGPD): apaga os registros de uso mais antigos que RETENCAO_DIAS,
+    ao ligar o servidor e depois uma vez por dia."""
+    while True:
+        try:
+            apagados = await db.apagar_registros_antigos(RETENCAO_DIAS)
+            if apagados:
+                print(f"[retenção] {apagados} registro(s) com mais de {RETENCAO_DIAS} dias apagado(s).")
+        except Exception as falha:
+            print(f"[retenção] Falha ao apagar registros antigos: {falha}")
+        await asyncio.sleep(24 * 60 * 60)
 
 
 @asynccontextmanager
 async def ciclo_de_vida(app: FastAPI):
     """O que roda quando o servidor liga (antes do yield) e quando desliga (depois)."""
     await db.iniciar()
+    limpeza = asyncio.create_task(limpar_registros_periodicamente())
     yield
+    limpeza.cancel()
     await db.encerrar()
 
 
 app = FastAPI(lifespan=ciclo_de_vida)
+
+
+@app.exception_handler(ConsentimentoNecessario)
+async def tratar_consentimento_necessario(request: Request, erro: ConsentimentoNecessario):
+    """Usuário não aceitou o termo de uso da IA: 403 com um código que o front reconhece."""
+    return JSONResponse(
+        status_code=403,
+        content={
+            "detail": "Para usar os recursos de IA, aceite o termo de uso da IA.",
+            "codigo": "consentimento_necessario",
+        },
+    )
 
 
 @app.exception_handler(LimiteExcedido)
@@ -92,3 +127,58 @@ async def gerar(
         usuario_id=usuario_id,
         **opcionais,
     )
+
+
+@app.get(
+    "/consentimento",
+    response_model=EstadoConsentimento,
+    dependencies=[Depends(verificar_chave_interna)],
+)
+async def ver_consentimento(usuario_id: str = Depends(obter_usuario_id)):
+    """Se o usuário já aceitou a versão atual do termo de uso da IA."""
+    try:
+        atual = await db.obter_consentimento(usuario_id)
+    except db.BancoIndisponivel as falha:
+        raise ErroLLM(f"Não foi possível verificar o consentimento: {falha}") from falha
+    return EstadoConsentimento(
+        aceito=bool(atual) and atual["versao_termo"] == VERSAO_TERMO_IA,
+        versao_atual=VERSAO_TERMO_IA,
+        versao_aceita=atual["versao_termo"] if atual else None,
+        aceito_em=atual["aceito_em"] if atual else None,
+    )
+
+
+@app.post(
+    "/consentimento",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(verificar_chave_interna)],
+)
+async def aceitar_consentimento(
+    pedido: PedidoConsentimento,
+    usuario_id: str = Depends(obter_usuario_id),
+):
+    """Registra o aceite. Só vale para a versão atual: garante que o usuário viu o texto vigente."""
+    if pedido.versao != VERSAO_TERMO_IA:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"O termo foi atualizado. Versão atual: {VERSAO_TERMO_IA}.",
+        )
+    try:
+        await db.registrar_consentimento(usuario_id, VERSAO_TERMO_IA)
+    except db.BancoIndisponivel as falha:
+        raise ErroLLM(f"Não foi possível registrar o consentimento: {falha}") from falha
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@app.delete(
+    "/consentimento",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(verificar_chave_interna)],
+)
+async def revogar_consentimento(usuario_id: str = Depends(obter_usuario_id)):
+    """Desliga a IA para o usuário. Ele pode aceitar de novo quando quiser."""
+    try:
+        await db.revogar_consentimento(usuario_id)
+    except db.BancoIndisponivel as falha:
+        raise ErroLLM(f"Não foi possível revogar o consentimento: {falha}") from falha
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

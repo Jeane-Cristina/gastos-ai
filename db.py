@@ -24,6 +24,13 @@ CREATE INDEX IF NOT EXISTS ix_chamadas_llm_criado_em ON chamadas_llm (criado_em)
 
 ALTER TABLE chamadas_llm ADD COLUMN IF NOT EXISTS usuario_id TEXT;
 CREATE INDEX IF NOT EXISTS ix_chamadas_llm_usuario ON chamadas_llm (usuario_id, criado_em);
+
+-- Quem aceitou o termo de uso da IA, e qual versão do termo
+CREATE TABLE IF NOT EXISTS consentimentos_ia (
+    usuario_id    TEXT        PRIMARY KEY,
+    versao_termo  TEXT        NOT NULL,
+    aceito_em     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 """
 
 INSERIR = """
@@ -108,3 +115,60 @@ async def contar_respostas_24h(usuario_id: str) -> int | None:
     except Exception as falha:
         print(f"[db] Falha ao contar respostas do usuário: {falha}")
         return None
+
+
+class BancoIndisponivel(Exception):
+    """Não foi possível consultar o banco (não configurado ou fora do ar)."""
+
+
+async def obter_consentimento(usuario_id: str) -> dict | None:
+    """Versão e data do termo aceito pelo usuário, ou None se ele nunca aceitou.
+
+    Diferente do registro de uso, aqui uma falha do banco NÃO é ignorada:
+    sem saber se o usuário consentiu, a IA não pode ser usada.
+    """
+    if _pool is None:
+        raise BancoIndisponivel("DATABASE_URL não configurada.")
+    try:
+        linha = await _pool.fetchrow(
+            "SELECT versao_termo, aceito_em FROM consentimentos_ia WHERE usuario_id = $1",
+            usuario_id,
+        )
+    except Exception as falha:
+        raise BancoIndisponivel(str(falha)) from falha
+    return dict(linha) if linha else None
+
+
+async def registrar_consentimento(usuario_id: str, versao_termo: str) -> None:
+    """Grava (ou atualiza) o aceite do termo."""
+    if _pool is None:
+        raise BancoIndisponivel("DATABASE_URL não configurada.")
+    await _pool.execute(
+        """
+        INSERT INTO consentimentos_ia (usuario_id, versao_termo, aceito_em)
+        VALUES ($1, $2, now())
+        ON CONFLICT (usuario_id)
+        DO UPDATE SET versao_termo = EXCLUDED.versao_termo, aceito_em = now()
+        """,
+        usuario_id,
+        versao_termo,
+    )
+
+
+async def revogar_consentimento(usuario_id: str) -> None:
+    """Remove o aceite: a partir daqui, a IA fica desligada para esse usuário."""
+    if _pool is None:
+        raise BancoIndisponivel("DATABASE_URL não configurada.")
+    await _pool.execute("DELETE FROM consentimentos_ia WHERE usuario_id = $1", usuario_id)
+
+
+async def apagar_registros_antigos(dias: int) -> int:
+    """Apaga os registros de uso da IA mais antigos que `dias`. Devolve quantos apagou."""
+    if _pool is None or dias <= 0:
+        return 0
+    resultado = await _pool.execute(
+        "DELETE FROM chamadas_llm WHERE criado_em < now() - make_interval(days => $1)",
+        dias,
+    )
+    # O asyncpg devolve um texto como "DELETE 42"
+    return int(resultado.split()[-1])
