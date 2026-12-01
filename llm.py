@@ -9,13 +9,14 @@ from google.genai import errors, types
 from config import (
     ESPERA_BASE_SEGUNDOS,
     GEMINI_API_KEY,
+    LIMITE_RESPOSTAS_POR_DIA,
     MAX_TENTATIVAS,
     MODELO_PRINCIPAL,
     MODELO_RESERVA,
     TEMPERATURA_PADRAO,
     TIMEOUT_SEGUNDOS,
 )
-from db import registrar_chamada
+from db import contar_respostas_24h, registrar_chamada
 from precos import calcular_custo
 from privacidade import mascarar
 from schemas import RespostaLLM
@@ -26,6 +27,25 @@ CODIGOS_TEMPORARIOS = {429, 500, 502, 503, 504}
 
 class ErroLLM(Exception):
     """Nenhum modelo conseguiu responder."""
+
+
+class LimiteExcedido(Exception):
+    """O usuário já recebeu o máximo de respostas permitido nas últimas 24 horas."""
+
+
+async def _verificar_limite(usuario_id: str | None) -> None:
+    """Barra o usuário que passou do limite diário, ANTES de gastar a cota do provedor."""
+    if not usuario_id or LIMITE_RESPOSTAS_POR_DIA <= 0:
+        return
+    usadas = await contar_respostas_24h(usuario_id)
+    if usadas is None:
+        # Sem banco não dá para contar. Deixamos passar (falha aberta): o registro é
+        # "melhor esforço" e um problema nele não pode tirar a IA do ar para todos.
+        return
+    if usadas >= LIMITE_RESPOSTAS_POR_DIA:
+        raise LimiteExcedido(
+            f"Usuário {usuario_id} já recebeu {usadas} resposta(s) nas últimas 24 horas."
+        )
 
 
 def _eh_temporario(erro: Exception) -> bool:
@@ -86,6 +106,8 @@ async def gerar_texto(
     Cada chamada, com sucesso ou erro, vira uma linha na tabela chamadas_llm.
     `funcionalidade` diz quem pediu (ex.: "teste", "categorizacao", "assistente").
     """
+    await _verificar_limite(usuario_id)
+
     prompt, _ = mascarar(prompt)
 
     modelos = [MODELO_PRINCIPAL] + ([MODELO_RESERVA] if MODELO_RESERVA else [])

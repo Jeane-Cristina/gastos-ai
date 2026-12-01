@@ -84,3 +84,27 @@ async def registrar_chamada(
         )
     except Exception as falha:
         print(f"[db] Falha ao registrar chamada: {falha}")
+
+
+CONTAR_RESPOSTAS_24H = """
+SELECT count(*)
+FROM chamadas_llm
+WHERE usuario_id = $1
+  AND sucesso
+  AND criado_em > now() - interval '24 hours'
+"""
+
+
+async def contar_respostas_24h(usuario_id: str) -> int | None:
+    """Quantas respostas com sucesso o usuário recebeu nas últimas 24 horas.
+
+    Devolve None se não for possível contar (banco não configurado ou fora do ar).
+    Só as respostas com sucesso contam: tentativas que falharam não são culpa do usuário.
+    """
+    if _pool is None:
+        return None
+    try:
+        return await _pool.fetchval(CONTAR_RESPOSTAS_24H, usuario_id)
+    except Exception as falha:
+        print(f"[db] Falha ao contar respostas do usuário: {falha}")
+        return None

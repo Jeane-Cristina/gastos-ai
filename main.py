@@ -4,7 +4,7 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 
 import db
-from llm import ErroLLM, gerar_texto
+from llm import ErroLLM, LimiteExcedido, gerar_texto
 from schemas import PedidoGeracao, PerguntaTeste, RespostaLLM
 from seguranca import obter_usuario_id, verificar_chave_interna
 
@@ -18,6 +18,18 @@ async def ciclo_de_vida(app: FastAPI):
 
 
 app = FastAPI(lifespan=ciclo_de_vida)
+
+
+@app.exception_handler(LimiteExcedido)
+async def tratar_limite_excedido(request: Request, erro: LimiteExcedido):
+    """Usuário passou do limite diário: 429 (Too Many Requests) com mensagem amigável."""
+    print(f"[Limite] {erro}")
+    return JSONResponse(
+        status_code=429,
+        content={
+            "detail": "Você atingiu o limite diário de perguntas à IA. Ele é renovado em até 24 horas."
+        },
+    )
 
 
 @app.exception_handler(ErroLLM)
