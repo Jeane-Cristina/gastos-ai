@@ -12,6 +12,8 @@ MODELO_RESERVA = os.getenv("MODELO_RESERVA", "gemini-3.5-flash-lite")
 TEMPERATURA_PADRAO = float(os.getenv("TEMPERATURA_PADRAO", "0.2"))
 MAX_TENTATIVAS = int(os.getenv("MAX_TENTATIVAS", "3"))  # por modelo
 TIMEOUT_SEGUNDOS = float(os.getenv("TIMEOUT_SEGUNDOS", "30"))  # por chamada
+# A categorização manda um LOTE e recebe um JSON maior: precisa de mais tempo que o chat.
+TIMEOUT_CATEGORIZACAO_SEGUNDOS = float(os.getenv("TIMEOUT_CATEGORIZACAO_SEGUNDOS", "45"))
 
 # Quantas respostas da IA cada usuário pode receber em 24 horas (0 = sem limite).
 # Protege a cota gratuita do Gemini, que é uma só para todos os usuários do app.

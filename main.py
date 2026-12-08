@@ -5,12 +5,15 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
 
 import db
+from categorizacao import categorizar
 from config import RETENCAO_DIAS, VERSAO_TERMO_IA
 from llm import ConsentimentoNecessario, ErroLLM, LimiteExcedido, gerar_texto
 from schemas import (
     EstadoConsentimento,
+    PedidoCategorizacao,
     PedidoConsentimento,
     PedidoGeracao,
+    RespostaCategorizacao,
     PerguntaTeste,
     RespostaLLM,
 )
@@ -126,6 +129,27 @@ async def gerar(
         instrucao_sistema=pedido.instrucao_sistema,
         usuario_id=usuario_id,
         **opcionais,
+    )
+
+
+@app.post(
+    "/categorizar",
+    response_model=RespostaCategorizacao,
+    dependencies=[Depends(verificar_chave_interna)],
+)
+async def categorizar_gastos(
+    pedido: PedidoCategorizacao,
+    usuario_id: str = Depends(obter_usuario_id),
+):
+    """Fase 1: sugere categorias para um lote de descrições, escolhendo só entre
+    as categorias do usuário. O back .NET chama esta rota apenas para as descrições
+    que o histórico não conseguiu categorizar."""
+    return await categorizar(
+        pedido.descricoes,
+        pedido.categorias,
+        exemplos=pedido.exemplos,
+        usuario_id=usuario_id,
+        explicacoes=pedido.descricoes_categorias,
     )
 
 

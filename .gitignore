@@ -2,3 +2,5 @@
 .env
 __pycache__/
 .pytest_cache/
+# Dados reais de gastos usados na avaliação: nunca vão para o GitHub
+avaliacao/dados/

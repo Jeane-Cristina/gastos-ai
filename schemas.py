@@ -1,6 +1,7 @@
 from datetime import datetime
+from typing import Annotated
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 
 class PerguntaTeste(BaseModel):
@@ -44,3 +45,47 @@ class PedidoConsentimento(BaseModel):
     """Aceite do termo. A versão confirma que o usuário viu o texto atual."""
 
     versao: str
+
+
+# ---------- Fase 1: categorização ----------
+
+Descricao = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+NomeCategoria = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+DescricaoCategoria = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+
+
+class ExemploCategoria(BaseModel):
+    """Um gasto antigo do usuário, já categorizado. Vira exemplo no prompt (few-shot)."""
+
+    descricao: Descricao
+    categoria: NomeCategoria
+
+
+class PedidoCategorizacao(BaseModel):
+    """Corpo da rota /categorizar: várias descrições de uma vez (lote)."""
+
+    descricoes: list[Descricao] = Field(min_length=1, max_length=50)
+    # As categorias do PRÓPRIO usuário: a IA só pode escolher entre elas.
+    categorias: list[NomeCategoria] = Field(min_length=1, max_length=60)
+    exemplos: list[ExemploCategoria] = Field(default_factory=list, max_length=60)
+    # Opcional: o que o usuário quer dizer com cada categoria. Ex.:
+    # {"Alimentação": "supermercado ou padaria"}. Ajuda quando duas categorias se parecem.
+    descricoes_categorias: dict[NomeCategoria, DescricaoCategoria] = Field(
+        default_factory=dict, max_length=60
+    )
+
+
+class ItemCategorizado(BaseModel):
+    descricao: str
+    categoria: str | None  # None = a IA não encontrou uma categoria adequada
+    confianca: float  # 0 a 1, informada pelo próprio modelo
+
+
+class RespostaCategorizacao(BaseModel):
+    itens: list[ItemCategorizado]
+    modelo: str
+    tokens_entrada: int
+    tokens_saida: int
+    latencia_ms: int
+    tentativas: int
+    usou_reserva: bool

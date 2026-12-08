@@ -99,9 +99,24 @@ def _tempo_de_espera(tentativa: int) -> float:
 
 
 async def _chamar_modelo(
-    modelo: str, prompt: str, instrucao_sistema: str | None, temperatura: float
+    modelo: str,
+    prompt: str,
+    instrucao_sistema: str | None,
+    temperatura: float,
+    esquema_json: dict | None = None,
+    timeout_segundos: float = TIMEOUT_SEGUNDOS,
 ):
-    """Uma única chamada a um modelo, com tempo máximo de espera."""
+    """Uma única chamada a um modelo, com tempo máximo de espera.
+
+    Com `esquema_json`, pede SAÍDA ESTRUTURADA: o modelo é obrigado a responder
+    um JSON naquele formato (em vez de texto livre).
+    """
+    saida_estruturada = {}
+    if esquema_json is not None:
+        saida_estruturada = {
+            "response_mime_type": "application/json",
+            "response_json_schema": esquema_json,
+        }
     return await asyncio.wait_for(
         _cliente.aio.models.generate_content(
             model=modelo,
@@ -109,9 +124,10 @@ async def _chamar_modelo(
             config=types.GenerateContentConfig(
                 temperature=temperatura,
                 system_instruction=instrucao_sistema,
+                **saida_estruturada,
             ),
         ),
-        timeout=TIMEOUT_SEGUNDOS,
+        timeout=timeout_segundos,
     )
 
 
@@ -121,6 +137,8 @@ async def gerar_texto(
     instrucao_sistema: str | None = None,
     temperatura: float = TEMPERATURA_PADRAO,
     usuario_id: str | None = None,
+    esquema_json: dict | None = None,
+    timeout_segundos: float | None = None,
 ) -> RespostaLLM:
     """A ÚNICA função do projeto que chama o LLM.
 
@@ -129,12 +147,15 @@ async def gerar_texto(
     Antes de enviar, mascara CPF, e-mail e telefone do prompt.
     Cada chamada, com sucesso ou erro, vira uma linha na tabela chamadas_llm.
     `funcionalidade` diz quem pediu (ex.: "teste", "categorizacao", "assistente").
+    `esquema_json` (opcional) pede a resposta em JSON nesse formato (saída estruturada).
+    `timeout_segundos` (opcional) troca o tempo máximo padrão de cada tentativa.
     """
     await _verificar_consentimento(usuario_id)
     await _verificar_limite(usuario_id)
 
     prompt, _ = mascarar(prompt)
 
+    timeout = timeout_segundos or TIMEOUT_SEGUNDOS
     modelos = [MODELO_PRINCIPAL] + ([MODELO_RESERVA] if MODELO_RESERVA else [])
     inicio = time.perf_counter()
     tentativas = 0
@@ -146,7 +167,7 @@ async def gerar_texto(
             inicio_chamada = time.perf_counter()
             try:
                 resposta = await _chamar_modelo(
-                    modelo, prompt, instrucao_sistema, temperatura
+                    modelo, prompt, instrucao_sistema, temperatura, esquema_json, timeout
                 )
             except Exception as erro:
                 ultimo_erro = erro

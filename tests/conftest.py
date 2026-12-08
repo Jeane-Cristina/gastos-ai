@@ -59,9 +59,11 @@ class ProvedorFalso:
     def __init__(self):
         self.sequencia = []
         self.chamadas = []  # (modelo, prompt, instrucao_sistema) de cada chamada recebida
+        self.configs = []  # config completa de cada chamada (temperatura, esquema JSON...)
 
     async def generate_content(self, model, contents, config):
         self.chamadas.append((model, contents, config.system_instruction))
+        self.configs.append(config)
         item = self.sequencia.pop(0) if self.sequencia else resposta_ok()
         if item == DEMORA:
             await asyncio.sleep(5)

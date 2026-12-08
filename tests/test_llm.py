@@ -86,3 +86,11 @@ def test_backoff_dobra_a_cada_tentativa(monkeypatch):
     for tentativa, base in [(1, 1), (2, 2), (3, 4)]:
         espera = llm._tempo_de_espera(tentativa)
         assert base <= espera <= base + 1  # backoff + jitter de até 1 espera base
+
+
+def test_timeout_personalizado_por_chamada(provedor):
+    # A categorização usa um timeout próprio (maior); aqui um bem curto prova que ele é respeitado.
+    provedor.sequencia = [DEMORA] * 6
+    with pytest.raises(llm.ErroLLM):
+        asyncio.run(llm.gerar_texto("oi", funcionalidade="teste", timeout_segundos=0.05))
+    assert len(provedor.chamadas) == 6  # 3 no principal + 3 no reserva, todas por timeout
