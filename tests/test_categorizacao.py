@@ -72,10 +72,17 @@ def test_confianca_fora_do_intervalo_e_ajustada(provedor):
     assert categorizar(["Posto Hum"]).itens[0].confianca == 1.0
 
 
-def test_json_invalido_vira_erro_llm(provedor):
-    provedor.sequencia = [resposta_ok("isto não é JSON")]
+def test_json_invalido_pede_de_novo_uma_vez(provedor):
+    provedor.sequencia = [resposta_ok("isto não é JSON"), json_itens((0, "Gasolina", 0.9))]
+    assert categorizar(["Posto Hum"]).itens[0].categoria == "Gasolina"
+    assert len(provedor.chamadas) == 2
+
+
+def test_json_invalido_duas_vezes_vira_erro_llm(provedor):
+    provedor.sequencia = [resposta_ok("isto não é JSON"), resposta_ok("{quebrado")]
     with pytest.raises(ErroLLM):
         categorizar(["Posto Hum"])
+    assert len(provedor.chamadas) == 2
 
 
 def test_exemplos_entram_no_prompt(provedor):
@@ -141,3 +148,28 @@ def test_rota_aceita_descricoes_das_categorias(cliente, provedor, consentido):
     assert cliente.post("/categorizar", json=pedido, headers=cabecalhos()).status_code == 200
     _, prompt, _ = provedor.chamadas[0]
     assert "supermercado ou padaria" in prompt
+
+
+
+# ---------- feedback ----------
+
+FEEDBACK = {
+    "itens": [
+        {"descricao": "Posto Hum", "sugerida": "Gasolina", "escolhida": "Gasolina", "confianca": 0.95, "origem": "ia"},
+        {"descricao": "Big Lar", "sugerida": "Saúde", "escolhida": "Presentes", "confianca": 0.6, "origem": "ia"},
+    ]
+}
+
+
+def test_feedback_sem_banco_responde_204_sem_gravar(cliente):
+    assert cliente.post("/categorizar/feedback", json=FEEDBACK, headers=cabecalhos()).status_code == 204
+
+
+@pytest.mark.parametrize("origem", ["chute", ""])
+def test_feedback_com_origem_invalida_da_422(cliente, origem):
+    pedido = {"itens": [{**FEEDBACK["itens"][0], "origem": origem}]}
+    assert cliente.post("/categorizar/feedback", json=pedido, headers=cabecalhos()).status_code == 422
+
+
+def test_feedback_sem_chave_da_401(cliente):
+    assert cliente.post("/categorizar/feedback", json=FEEDBACK, headers={"X-Usuario-Id": "7"}).status_code == 401

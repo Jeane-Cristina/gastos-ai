@@ -8,10 +8,12 @@ import db
 from categorizacao import categorizar
 from config import RETENCAO_DIAS, VERSAO_TERMO_IA
 from llm import ConsentimentoNecessario, ErroLLM, LimiteExcedido, gerar_texto
+from privacidade import mascarar
 from schemas import (
     EstadoConsentimento,
     PedidoCategorizacao,
     PedidoConsentimento,
+    PedidoFeedbackCategorizacao,
     PedidoGeracao,
     RespostaCategorizacao,
     PerguntaTeste,
@@ -151,6 +153,44 @@ async def categorizar_gastos(
         usuario_id=usuario_id,
         explicacoes=pedido.descricoes_categorias,
     )
+
+
+@app.post(
+    "/categorizar/feedback",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(verificar_chave_interna)],
+)
+async def feedback_categorizacao(
+    pedido: PedidoFeedbackCategorizacao,
+    usuario_id: str = Depends(obter_usuario_id),
+):
+    """Guarda o que foi sugerido x o que o usuário escolheu ao importar.
+
+    Só grava para quem aceitou o termo da IA (o feedback é dado de uso da IA) e
+    mascara a descrição, como em tudo que vai para o provedor. É melhor esforço:
+    sem banco ou sem consentimento, responde 204 do mesmo jeito e não grava nada.
+    """
+    try:
+        consentimento = await db.obter_consentimento(usuario_id)
+    except db.BancoIndisponivel:
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+    if not consentimento or consentimento["versao_termo"] != VERSAO_TERMO_IA:
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    itens = [
+        {
+            "descricao": mascarar(item.descricao)[0],
+            "sugerida": item.sugerida,
+            "escolhida": item.escolhida,
+            "confianca": item.confianca,
+            "origem": item.origem,
+            "aceitou": item.sugerida is not None
+            and item.sugerida.strip().lower() == item.escolhida.strip().lower(),
+        }
+        for item in pedido.itens
+    ]
+    await db.registrar_feedback_categorizacao(usuario_id, itens)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @app.get(

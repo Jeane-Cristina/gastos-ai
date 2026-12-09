@@ -8,6 +8,7 @@ Como funciona:
 4. Pede SAÍDA ESTRUTURADA (JSON com esquema): o "enum" do esquema impede o modelo
    de inventar uma categoria que o usuário não tem.
 5. Confere a resposta mesmo assim (nunca confiar cegamente no modelo).
+   Se o JSON vier quebrado, pede de novo UMA vez; se falhar de novo, desiste (503).
 """
 
 import json
@@ -18,6 +19,9 @@ from schemas import ExemploCategoria, ItemCategorizado, RespostaCategorizacao
 
 # Valor que o modelo usa quando nenhuma categoria serve. Vira None na resposta.
 NENHUMA = "NENHUMA"
+
+# Quantas vezes pedir de novo quando o JSON vem quebrado (a primeira conta).
+TENTATIVAS_JSON = 2
 
 INSTRUCAO_SISTEMA = f"""Você classifica gastos de cartão de crédito de uma pessoa no Brasil.
 Cada gasto tem só a descrição que aparece na fatura (nome da loja, às vezes abreviado
@@ -129,18 +133,28 @@ async def categorizar(
     categorias = list(dict.fromkeys(c.strip() for c in categorias if c.strip()))
     exemplos = exemplos or []
 
-    resposta = await gerar_texto(
-        montar_prompt(descricoes, categorias, exemplos, explicacoes),
-        funcionalidade="categorizacao",
-        instrucao_sistema=INSTRUCAO_SISTEMA,
-        temperatura=0.0,  # classificação: queremos a resposta mais estável possível
-        usuario_id=usuario_id,
-        esquema_json=montar_esquema(categorias, len(descricoes)),
-        timeout_segundos=TIMEOUT_CATEGORIZACAO_SEGUNDOS,
-    )
+    for tentativa in range(1, TENTATIVAS_JSON + 1):
+        resposta = await gerar_texto(
+            montar_prompt(descricoes, categorias, exemplos, explicacoes),
+            funcionalidade="categorizacao",
+            instrucao_sistema=INSTRUCAO_SISTEMA,
+            temperatura=0.0,  # classificação: queremos a resposta mais estável possível
+            usuario_id=usuario_id,
+            esquema_json=montar_esquema(categorias, len(descricoes)),
+            timeout_segundos=TIMEOUT_CATEGORIZACAO_SEGUNDOS,
+        )
+        try:
+            itens = interpretar_resposta(resposta.texto, descricoes, categorias)
+            break
+        except ErroLLM:
+            # O provedor respondeu, mas fora do formato. Diferente de um 503:
+            # o retry do llm.py não pega isso, então tentamos de novo aqui.
+            if tentativa == TENTATIVAS_JSON:
+                raise
+            print(f"[categorizacao] JSON inválido na tentativa {tentativa}; pedindo de novo.")
 
     return RespostaCategorizacao(
-        itens=interpretar_resposta(resposta.texto, descricoes, categorias),
+        itens=itens,
         modelo=resposta.modelo,
         tokens_entrada=resposta.tokens_entrada,
         tokens_saida=resposta.tokens_saida,

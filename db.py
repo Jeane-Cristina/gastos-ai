@@ -31,6 +31,21 @@ CREATE TABLE IF NOT EXISTS consentimentos_ia (
     versao_termo  TEXT        NOT NULL,
     aceito_em     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Fase 1: o que a IA (ou o histórico) sugeriu e o que o usuário escolheu de fato.
+-- É a avaliação "do mundo real": mostra se as sugestões estão ajudando.
+CREATE TABLE IF NOT EXISTS feedback_categorizacao (
+    id          BIGSERIAL   PRIMARY KEY,
+    criado_em   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    usuario_id  TEXT        NOT NULL,
+    descricao   TEXT        NOT NULL,
+    sugerida    TEXT,
+    escolhida   TEXT        NOT NULL,
+    confianca   REAL,
+    origem      TEXT        NOT NULL,
+    aceitou     BOOLEAN     NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_feedback_categorizacao_criado_em ON feedback_categorizacao (criado_em);
 """
 
 INSERIR = """
@@ -162,13 +177,48 @@ async def revogar_consentimento(usuario_id: str) -> None:
     await _pool.execute("DELETE FROM consentimentos_ia WHERE usuario_id = $1", usuario_id)
 
 
+async def registrar_feedback_categorizacao(usuario_id: str, itens: list[dict]) -> int:
+    """Grava o que foi sugerido x o que o usuário escolheu. Melhor esforço, como o registro
+    de chamadas: uma falha aqui nunca pode atrapalhar a importação. Devolve quantos gravou."""
+    if _pool is None or not itens:
+        return 0
+    try:
+        await _pool.executemany(
+            """
+            INSERT INTO feedback_categorizacao
+                (usuario_id, descricao, sugerida, escolhida, confianca, origem, aceitou)
+            VALUES ($1, $2, $3, $4, $5, $6, $7)
+            """,
+            [
+                (
+                    usuario_id,
+                    item["descricao"],
+                    item["sugerida"],
+                    item["escolhida"],
+                    item["confianca"],
+                    item["origem"],
+                    item["aceitou"],
+                )
+                for item in itens
+            ],
+        )
+        return len(itens)
+    except Exception as falha:
+        print(f"[db] Falha ao registrar feedback da categorização: {falha}")
+        return 0
+
+
 async def apagar_registros_antigos(dias: int) -> int:
-    """Apaga os registros de uso da IA mais antigos que `dias`. Devolve quantos apagou."""
+    """Retenção (LGPD): apaga os registros de uso da IA e os feedbacks mais antigos
+    que `dias`. Devolve quantos apagou no total."""
     if _pool is None or dias <= 0:
         return 0
-    resultado = await _pool.execute(
-        "DELETE FROM chamadas_llm WHERE criado_em < now() - make_interval(days => $1)",
-        dias,
-    )
-    # O asyncpg devolve um texto como "DELETE 42"
-    return int(resultado.split()[-1])
+    total = 0
+    for tabela in ("chamadas_llm", "feedback_categorizacao"):
+        resultado = await _pool.execute(
+            f"DELETE FROM {tabela} WHERE criado_em < now() - make_interval(days => $1)",
+            dias,
+        )
+        # O asyncpg devolve um texto como "DELETE 42"
+        total += int(resultado.split()[-1])
+    return total

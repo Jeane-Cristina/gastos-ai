@@ -89,3 +89,18 @@ class RespostaCategorizacao(BaseModel):
     latencia_ms: int
     tentativas: int
     usou_reserva: bool
+
+
+class ItemFeedbackCategorizacao(BaseModel):
+    """Um gasto importado: o que foi sugerido e o que o usuário confirmou."""
+
+    descricao: Descricao
+    sugerida: NomeCategoria | None = None
+    escolhida: NomeCategoria
+    confianca: float | None = Field(default=None, ge=0, le=1)
+    # De onde veio a sugestão: histórico igual, IA ou histórico parecido.
+    origem: str = Field(pattern=r"^(historico|ia|historico_parecido)$")
+
+
+class PedidoFeedbackCategorizacao(BaseModel):
+    itens: list[ItemFeedbackCategorizacao] = Field(min_length=1, max_length=500)

@@ -211,6 +211,29 @@ def resumir(nome, previstas, gabarito):
     }
 
 
+def precisao_recall_por_categoria(previstas, gabarito):
+    """Para cada categoria:
+    - precisão: das vezes que o método DISSE essa categoria, quantas estavam certas;
+    - recall:   dos gastos que ERAM dessa categoria, quantos o método acertou.
+    O Big Lar (Lazer|Presentes) conta para as duas categorias aceitas."""
+    disse, disse_certo, era, era_acertou = Counter(), Counter(), Counter(), Counter()
+    for g in gabarito:
+        prevista = previstas.get(g["chave"])
+        certo = prevista in g["aceitas"]
+        for cat in g["aceitas"]:
+            era[cat] += 1
+            era_acertou[cat] += certo
+        if prevista:
+            disse[prevista] += 1
+            disse_certo[prevista] += certo
+    linhas = []
+    for cat in sorted(set(era) | set(disse)):
+        precisao = disse_certo[cat] / disse[cat] if disse[cat] else None
+        recall = era_acertou[cat] / era[cat] if era[cat] else None
+        linhas.append((cat, era[cat], disse[cat], precisao, recall))
+    return linhas
+
+
 def faixas_de_confianca(ia, gabarito):
     """A confiança que o modelo declara ajuda a separar acerto de erro?"""
     linhas = []
@@ -292,7 +315,20 @@ def main():
         for minimo, n, acertos in faixas_de_confianca(ia, gabarito):
             md.append(f"| {minimo} | {n} | {pct(acertos / n) if n else '-'} |")
 
-    md += ["", "## Acerto geral por categoria", "",
+    for nome in [n for n in previsoes if n.startswith("ia_")][-1:] + ["combinado"]:
+        if nome not in previsoes:
+            continue
+        md += ["", f"## Precisão e recall por categoria ({nome})", "",
+               "- **Precisão**: das vezes que disse a categoria, quantas acertou (erra pouco quando fala?).",
+               "- **Recall**: dos gastos que eram da categoria, quantos encontrou (deixa passar?).", "",
+               "| Categoria | Eram | Disse | Precisão | Recall |", "|---|---|---|---|---|"]
+        for cat, eram, disse, precisao, recall in precisao_recall_por_categoria(previsoes[nome], gabarito):
+            md.append(
+                f"| {cat} | {eram} | {disse} | {pct(precisao) if precisao is not None else '-'} "
+                f"| {pct(recall) if recall is not None else '-'} |"
+            )
+
+    md += ["", "## Acerto geral por categoria (= recall)", "",
            "| Categoria | Gastos | " + " | ".join(r["metodo"] for r in resumos) + " |",
            "|---|---|" + "---|" * len(resumos)]
     for cat in sorted(resumos[0]["por_categoria"]):
